@@ -14,6 +14,8 @@ import logging
 import uuid
 from datetime import timedelta
 
+from opentelemetry import trace
+
 from . import clients, clock, config, db, rules
 from .errors import AppError, error_body
 
@@ -120,7 +122,10 @@ def pay_with_idempotency(booking_id: str, idem_key: str, path: str) -> tuple[int
 
 
 def pay(booking_id: str, idem_key: str) -> dict:
+    span = trace.get_current_span()
+    span.set_attribute("booking.id", booking_id)
     b = _load(booking_id)
+    span.set_attribute("amount_inr", float(b["amount"]))
     now = clock.now()
     # BR3: only a HELD, unexpired booking can be paid.
     rules.check_payable(b["status"], b["hold_expires_at"], now)

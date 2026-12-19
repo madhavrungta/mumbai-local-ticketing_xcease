@@ -5,11 +5,18 @@ import asyncio
 import os
 import random
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from .logging_setup import correlation_id_var, setup_logging
+from .telemetry import setup_telemetry
+
+SERVICE_NAME = "mock-gateway"
+log = setup_logging(SERVICE_NAME)
+
 app = FastAPI(title="Mock Payment Gateway", version="1.1.0")
+setup_telemetry(app, SERVICE_NAME)
 
 state = {"mode": "ok"}
 
@@ -34,13 +41,13 @@ class Mode(BaseModel):
     mode: str
 
 
-def gateway_error(code: str, message: str):
+def gateway_error(code: str, message: str, correlation_id: str = "-"):
     return JSONResponse(
         status_code=503,
         content={
             "code": code,
             "message": message,
-            "correlationId": "-"
+            "correlationId": correlation_id
         }
     )
 
@@ -55,12 +62,16 @@ def health():
 
 
 @app.post("/charge")
-async def charge(body: Charge):
+async def charge(
+    body: Charge,
+    x_correlation_id: str = Header(default="-", alias="X-Correlation-Id"),
+):
+    correlation_id_var.set(x_correlation_id)
     mode = state["mode"]
 
     # Existing failure modes
     if mode == "down":
-        return gateway_error("GATEWAY_DOWN", "Gateway is down")
+        return gateway_error("GATEWAY_DOWN", "Gateway is down", x_correlation_id)
 
     if mode == "slow":
         await asyncio.sleep(10)
@@ -70,7 +81,8 @@ async def charge(body: Charge):
         if random.random() < FLAKY_FAILURE_RATE:
             return gateway_error(
                 "GATEWAY_INTERMITTENT_FAILURE",
-                "Temporary gateway failure"
+                "Temporary gateway failure",
+                x_correlation_id,
             )
 
         if random.random() < 0.30:
@@ -92,7 +104,8 @@ async def charge(body: Charge):
         if random.random() < MYSTERY_FAILURE_RATE:
             return gateway_error(
                 "MYSTERY_GATEWAY_FAILURE",
-                "Unexpected payment gateway response"
+                "Unexpected payment gateway response",
+                x_correlation_id,
             )
 
     return {

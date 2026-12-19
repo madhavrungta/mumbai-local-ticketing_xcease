@@ -12,7 +12,7 @@ WORKDIR /app
 
 # Install dependencies first so Docker can cache this layer when only app code changes.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=120 --retries=10 -r requirements.txt
 
 # Application code.
 COPY app ./app

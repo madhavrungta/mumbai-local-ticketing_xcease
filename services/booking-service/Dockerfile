@@ -14,7 +14,7 @@ WORKDIR /app
 
 # Dependencies first: this layer is reused until requirements.txt changes.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --default-timeout=120 --retries=10 -r requirements.txt
 
 # Application code and the schema files only (no tests, dev stubs or .env).
 COPY app ./app

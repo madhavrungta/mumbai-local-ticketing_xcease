@@ -9,7 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=120 --retries=10 -r requirements.txt
 
 # init_db() runs schema.sql, seed.sql, and (on MySQL) seed_corridors.sql on startup.
 COPY schema.sql seed.sql seed_corridors.sql ./

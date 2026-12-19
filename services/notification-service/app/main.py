@@ -18,6 +18,7 @@ from .api import router as notifications_router
 from .errors import (AppError, app_error_handler, validation_error_handler,
                      unhandled_error_handler)
 from .logging_setup import correlation_id_var, setup_logging
+from .telemetry import setup_telemetry
 
 SERVICE_NAME = "notification-service"
 log = setup_logging(SERVICE_NAME)
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Notification Service", version="1.0.0", lifespan=lifespan)
+setup_telemetry(app, SERVICE_NAME, engine=db.engine)
 app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(Exception, unhandled_error_handler)

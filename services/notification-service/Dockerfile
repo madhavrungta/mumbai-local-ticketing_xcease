@@ -14,7 +14,7 @@ WORKDIR /app
 
 # Dependencies first: this layer is reused until requirements.txt changes.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --default-timeout=120 --retries=10 -r requirements.txt
 
 # Application code only (tables are created by db.init_db() on startup; no schema.sql
 # file exists for this service - see app/db.py).
