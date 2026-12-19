@@ -3,9 +3,11 @@
 import hashlib
 import json
 import logging
+import time
 from decimal import Decimal
 
 import httpx
+from opentelemetry import metrics
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -15,6 +17,12 @@ from .errors import AppError
 from .logging_setup import correlation_id_var
 
 log = logging.getLogger("payment-service")
+_meter = metrics.get_meter("payment-service")
+gateway_call_duration_seconds = _meter.create_histogram(
+    "gateway_call_duration_seconds",
+    unit="s",
+    description="Duration of payment gateway /charge calls",
+)
 
 
 def _json(value):
@@ -124,6 +132,7 @@ def process_payment(
     cid = correlation_id_var.get()
     gateway_url = config.GATEWAY_URL.rstrip("/") + "/charge"
 
+    t0 = time.perf_counter()
     try:
         response = httpx.post(
             gateway_url,
@@ -133,7 +142,13 @@ def process_payment(
         )
         response.raise_for_status()
         gateway_body = response.json()
+        gateway_call_duration_seconds.record(
+            time.perf_counter() - t0, {"status": "ok", "error_code": "none"}
+        )
     except (httpx.HTTPError, ValueError) as exc:
+        gateway_call_duration_seconds.record(
+            time.perf_counter() - t0, {"status": "error", "error_code": type(exc).__name__}
+        )
         log.warning("Payment gateway unavailable: %s", type(exc).__name__)
         body = {
             "code": "PAYMENT_GATEWAY_UNAVAILABLE",

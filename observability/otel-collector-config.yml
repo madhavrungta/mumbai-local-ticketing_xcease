@@ -1,4 +1,3 @@
-
 receivers:
   otlp:
     protocols:
@@ -9,6 +8,31 @@ receivers:
 
 processors:
   batch:
+
+  filter/health:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["url.path"] == "/health"'
+        - 'attributes["http.target"] == "/health"'
+        - 'attributes["http.route"] == "/health"'
+    logs:
+      log_record:
+        - 'IsMatch(body, ".*(/health).*")'
+        - 'attributes["url.path"] == "/health"'
+        - 'attributes["http.target"] == "/health"'
+
+  transform/pii:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - replace_all_patterns(attributes, "value", "[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+", "[REDACTED_EMAIL]")
+    log_statements:
+      - context: log
+        statements:
+          - replace_pattern(body, "[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+", "[REDACTED_EMAIL]") where IsString(body)
+          - replace_all_patterns(attributes, "value", "[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+", "[REDACTED_EMAIL]")
 
 exporters:
   otlp/tempo:
@@ -21,6 +45,9 @@ exporters:
 
   prometheus:
     endpoint: 0.0.0.0:8889
+    enable_open_metrics: true
+    resource_to_telemetry_conversion:
+      enabled: true
 
   debug:
     verbosity: basic
@@ -29,7 +56,7 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [batch]
+      processors: [filter/health, transform/pii, batch]
       exporters: [otlp/tempo, debug]
 
     metrics:
@@ -39,5 +66,5 @@ service:
 
     logs:
       receivers: [otlp]
-      processors: [batch]
+      processors: [filter/health, transform/pii, batch]
       exporters: [otlphttp/loki, debug]

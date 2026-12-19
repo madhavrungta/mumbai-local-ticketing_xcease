@@ -10,8 +10,16 @@ Only after that do we read the seats, to explain the refusal (404 vs 409, which 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from opentelemetry import metrics
+
 from . import config, db
 from .errors import AppError
+from .telemetry import corridor_name
+
+_meter = metrics.get_meter("seat-service")
+hold_expired_total = _meter.create_counter(
+    "hold_expired_total", description="Expired seat holds by route_corridor"
+)
 
 
 def _now() -> datetime:
@@ -85,4 +93,9 @@ def release_seats(booking_id: str, event_id: int, seat_nos: list[str]) -> dict:
 
 # BR2: a hold expires after HOLD_SECONDS; a paid (SOLD) seat is never released
 def expire_holds() -> dict:
-    return {"expiredCount": db.expire_holds(_now())}
+    by_event = db.expire_holds_by_event(_now())
+    total = 0
+    for eid, cnt in by_event.items():
+        hold_expired_total.add(cnt, {"route_corridor": corridor_name(eid)})
+        total += cnt
+    return {"expiredCount": total}

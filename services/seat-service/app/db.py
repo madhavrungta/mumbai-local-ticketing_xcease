@@ -12,7 +12,7 @@ Times are naive UTC datetimes passed in from Python, so writes and comparisons s
 from datetime import datetime
 from pathlib import Path
 
-from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, create_engine, select, text, update
+from sqlalchemy import Column, DateTime, Integer, MetaData, String, Table, create_engine, func, select, text, update
 
 from . import config
 
@@ -139,3 +139,19 @@ def expire_holds(now: datetime) -> int:
             .values(status=AVAILABLE, booking_id=None, hold_expires_at=None))
     with engine.begin() as conn:
         return conn.execute(stmt).rowcount
+
+
+def expire_holds_by_event(now: datetime) -> dict[int, int]:
+    """Same as expire_holds, but returns {event_id: expired_count}."""
+    counts_stmt = (select(seats.c.event_id, func.count())
+                   .where(seats.c.status == HELD, seats.c.hold_expires_at < now)
+                   .group_by(seats.c.event_id))
+    upd_stmt = (update(seats)
+                .where(seats.c.status == HELD, seats.c.hold_expires_at < now)
+                .values(status=AVAILABLE, booking_id=None, hold_expires_at=None))
+    with engine.begin() as conn:
+        rows = conn.execute(counts_stmt).all()
+        if not rows:
+            return {}
+        conn.execute(upd_stmt)
+        return {int(eid): int(cnt) for eid, cnt in rows}
