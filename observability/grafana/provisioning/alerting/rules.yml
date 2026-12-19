@@ -1,0 +1,109 @@
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: mumbai-local-sre-alerts
+    folder: Mumbai Local Alerts
+    interval: 1m
+    rules:
+      - uid: paid-without-ticket
+        title: Paid Without Ticket (REFUND_REQUIRED / Limbo)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum(increase(payment_limbo_total[5m]))
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Commuter paid but got no ticket (payment in limbo)"
+          rupee_impact: "Check Rupees in limbo stat on Mumbai Local SRE dashboard (payment_limbo_inr_total)"
+          tempo_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Tempo%22,%7B%22queryType%22:%22traceqlSearch%22%7D%5D'
+          loki_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Loki%22,%7B%22expr%22:%22%7Bservice_name%3D%5C%22booking-service%5C%22%7D%20%7C%3D%20%5C%22REFUND_REQUIRED%5C%22%22%7D%5D'
+
+      - uid: gateway-failures-or-latency
+        title: Payment Gateway Failures or High Latency (p95 > 4s)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: ((sum(rate(gateway_call_duration_seconds_count{status="error"}[5m])) / sum(rate(gateway_call_duration_seconds_count[5m])) > 0.1) or (histogram_quantile(0.95, sum(rate(gateway_call_duration_seconds_bucket[5m])) by (le)) > 4)) and (sum(rate(gateway_call_duration_seconds_count[5m])) > 0.05)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment gateway error rate > 10% or p95 latency > 4s"
+          rupee_impact: "Delayed or failed charges risk hold expiry and lost bookings"
+          tempo_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Tempo%22,%7B%22queryType%22:%22traceqlSearch%22%7D%5D'
+          loki_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Loki%22,%7B%22expr%22:%22%7Bservice_name%3D%5C%22payment-service%5C%22%7D%22%7D%5D'
+
+      - uid: hold-expiry-spike
+        title: High Hold-Expiry Spike
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              expr: sum(increase(hold_expired_total[5m])) > 10 and sum(rate(bookings_total[5m])) > 0.05
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 10 seat holds expired in 5m"
+          rupee_impact: "High abandonment or slow checkout causing holds to expire"
+          tempo_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Tempo%22,%7B%22queryType%22:%22traceqlSearch%22%7D%5D'
+          loki_explore: 'http://localhost:3000/explore?left=%5B%22now-15m%22,%22now%22,%22Loki%22,%7B%22expr%22:%22%7Bservice_name%3D%5C%22seat-service%5C%22%7D%22%7D%5D'
